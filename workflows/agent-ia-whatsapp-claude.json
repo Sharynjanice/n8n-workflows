@@ -1,0 +1,750 @@
+{
+  "name": "Mon Agent IA Perso - WhatsApp",
+  "nodes": [
+    {
+      "parameters": {
+        "httpMethod": "POST",
+        "path": "whatsapp-agent",
+        "options": {}
+      },
+      "id": "f7590b87-eae7-49b3-845e-102e4ae7786b",
+      "name": "1. Réception WhatsApp (Webhook)",
+      "type": "n8n-nodes-base.webhook",
+      "typeVersion": 2,
+      "position": [
+        -1264,
+        432
+      ],
+      "webhookId": "whatsapp-agent"
+    },
+    {
+      "parameters": {
+        "jsCode": "// Adapte ce mapping selon le fournisseur choisi (Meta Cloud API ou Whapi.cloud/Green-API).\n// Objectif : sortir un objet propre { from, text } quel que soit le format brut reçu.\nconst body = $input.first().json.body || $input.first().json;\n\nlet from = '';\nlet text = '';\n\ntry {\n  // Format Meta Cloud API officiel\n  const entry = body.entry?.[0];\n  const change = entry?.changes?.[0]?.value;\n  const msg = change?.messages?.[0];\n  if (msg) {\n    from = msg.from;\n    text = msg.text?.body || '';\n  }\n} catch (e) {}\n\nif (!text) {\n  // Format alternatif type Whapi.cloud / Green-API : à ajuster une fois le vrai payload observé\n  from = body.from || body.chatId || '';\n  text = body.message?.text || body.text || '';\n}\n\nreturn [{ json: { from, text } }];"
+      },
+      "id": "d00031c3-fa09-4c6a-bc85-eec1d5dc6d9c",
+      "name": "2. Extraire le message (Code)",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        -1008,
+        432
+      ]
+    },
+    {
+      "parameters": {
+        "method": "POST",
+        "url": "https://api.anthropic.com/v1/messages",
+        "sendHeaders": true,
+        "headerParameters": {
+          "parameters": [
+            {
+              "name": "x-api-key",
+              "value": "=REPLACE_WITH_ANTHROPIC_API_KEY"
+            },
+            {
+              "name": "anthropic-version",
+              "value": "2023-06-01"
+            },
+            {
+              "name": "content-type",
+              "value": "application/json"
+            }
+          ]
+        },
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={\n  \"model\": \"claude-sonnet-4-5-20250929\",\n  \"max_tokens\": 300,\n  \"system\": \"Tu es un assistant personnel. Analyse le message et réponds UNIQUEMENT en JSON valide, sans texte autour, avec ce format : {\\\"intent\\\": \\\"calendar_add | calendar_list | email_summary | note_add | default\\\", \\\"title\\\": \\\"...\\\", \\\"datetime\\\": \\\"ISO 8601 ou vide\\\", \\\"note_text\\\": \\\"...\\\"}. Si tu ne comprends pas, mets intent à default.\",\n  \"messages\": [{\"role\": \"user\", \"content\": {{JSON.stringify($json.text)}} }]\n}",
+        "options": {}
+      },
+      "id": "75b729dc-6a9b-496a-bcc7-cc6d44284119",
+      "name": "3. Comprendre l'intention (Claude API)",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        -768,
+        432
+      ]
+    },
+    {
+      "parameters": {
+        "jsCode": "// Récupère le texte renvoyé par Claude et le parse en JSON.\nlet raw = $input.first().json.content?.[0]?.text || '{}';\n// Claude entoure parfois le JSON de balises Markdown ```json ... ``` : on les retire.\nraw = raw.replace(/```json/gi, '').replace(/```/g, '').trim();\n// Sécurité : ne garder que du premier { au dernier }.\nconst firstBrace = raw.indexOf('{');\nconst lastBrace = raw.lastIndexOf('}');\nif (firstBrace !== -1 && lastBrace !== -1) {\n  raw = raw.slice(firstBrace, lastBrace + 1);\n}\nlet parsed;\ntry {\n  parsed = JSON.parse(raw);\n} catch (e) {\n  parsed = { intent: 'default' };\n}\nconst original = $('2. Extraire le message (Code)').first().json;\nreturn [{ json: { ...parsed, from: original.from } }];"
+      },
+      "id": "a5d397ba-6803-4f8a-9954-f0a1d1870260",
+      "name": "4. Parser la réponse IA (Code)",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        -528,
+        432
+      ]
+    },
+    {
+      "parameters": {
+        "rules": {
+          "values": [
+            {
+              "conditions": {
+                "conditions": [
+                  {
+                    "leftValue": "={{$json.intent}}",
+                    "rightValue": "calendar_add",
+                    "operator": {
+                      "type": "string",
+                      "operation": "equals"
+                    }
+                  }
+                ],
+                "combinator": "and",
+                "options": {
+                  "caseSensitive": true,
+                  "leftValue": "",
+                  "typeValidation": "strict",
+                  "version": 1
+                }
+              }
+            },
+            {
+              "conditions": {
+                "conditions": [
+                  {
+                    "leftValue": "={{$json.intent}}",
+                    "rightValue": "calendar_list",
+                    "operator": {
+                      "type": "string",
+                      "operation": "equals"
+                    }
+                  }
+                ],
+                "combinator": "and",
+                "options": {
+                  "caseSensitive": true,
+                  "leftValue": "",
+                  "typeValidation": "strict",
+                  "version": 1
+                }
+              }
+            },
+            {
+              "conditions": {
+                "conditions": [
+                  {
+                    "leftValue": "={{$json.intent}}",
+                    "rightValue": "email_summary",
+                    "operator": {
+                      "type": "string",
+                      "operation": "equals"
+                    }
+                  }
+                ],
+                "combinator": "and",
+                "options": {
+                  "caseSensitive": true,
+                  "leftValue": "",
+                  "typeValidation": "strict",
+                  "version": 1
+                }
+              }
+            },
+            {
+              "conditions": {
+                "conditions": [
+                  {
+                    "leftValue": "={{$json.intent}}",
+                    "rightValue": "note_add",
+                    "operator": {
+                      "type": "string",
+                      "operation": "equals"
+                    }
+                  }
+                ],
+                "combinator": "and",
+                "options": {
+                  "caseSensitive": true,
+                  "leftValue": "",
+                  "typeValidation": "strict",
+                  "version": 1
+                }
+              }
+            }
+          ]
+        },
+        "options": {
+          "fallbackOutput": "extra",
+          "renameFallbackOutput": "Défaut"
+        }
+      },
+      "id": "9eb56b4b-57f8-4485-bfbb-012de4247d8d",
+      "name": "5. Router selon l'intention (Switch)",
+      "type": "n8n-nodes-base.switch",
+      "typeVersion": 3,
+      "position": [
+        -288,
+        432
+      ]
+    },
+    {
+      "parameters": {
+        "calendar": {
+          "__rl": true,
+          "mode": "list",
+          "value": "you@example.com",
+          "cachedResultName": "you@example.com"
+        },
+        "start": "={{$json.datetime}}",
+        "end": "={{$json.datetime}}",
+        "additionalFields": {
+          "summary": "={{$json.title}}"
+        }
+      },
+      "id": "c7e839b0-ddc9-4be7-9607-3326979086c2",
+      "name": "6a. Créer un événement (Google Calendar)",
+      "type": "n8n-nodes-base.googleCalendar",
+      "typeVersion": 1.3,
+      "position": [
+        0,
+        240
+      ],
+      "credentials": {
+        "googleCalendarOAuth2Api": {
+          "id": "REPLACE_ME",
+          "name": "Google Calendar account 2"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "assignments": {
+          "assignments": [
+            {
+              "id": "a1",
+              "name": "reply_text",
+              "value": "=✅ Événement créé : {{ $('4. Parser la réponse IA (Code)').item.json.title }}",
+              "type": "string"
+            },
+            {
+              "id": "a2",
+              "name": "from",
+              "value": "={{ $('4. Parser la réponse IA (Code)').item.json.from }}",
+              "type": "string"
+            }
+          ]
+        },
+        "options": {}
+      },
+      "id": "cf8faf2a-fd96-4dd7-a0bb-4889708fe93f",
+      "name": "6a-bis. Formater réponse événement",
+      "type": "n8n-nodes-base.set",
+      "typeVersion": 3.4,
+      "position": [
+        144,
+        48
+      ]
+    },
+    {
+      "parameters": {
+        "assignments": {
+          "assignments": [
+            {
+              "id": "c1",
+              "name": "from",
+              "value": "={{$json.from}}",
+              "type": "string"
+            },
+            {
+              "id": "c2",
+              "name": "reply_text",
+              "value": "={{$json.reply_text}}",
+              "type": "string"
+            }
+          ]
+        },
+        "options": {}
+      },
+      "id": "d4be0780-5b8b-4d56-b3f1-db75d215d5ed",
+      "name": "8. Contexte Sharyn AI",
+      "type": "n8n-nodes-base.set",
+      "typeVersion": 3.4,
+      "position": [
+        368,
+        624
+      ]
+    },
+    {
+      "parameters": {
+        "operation": "getAll",
+        "calendar": {
+          "__rl": true,
+          "mode": "list",
+          "value": "you@example.com",
+          "cachedResultName": "you@example.com"
+        },
+        "limit": 20,
+        "options": {}
+      },
+      "id": "9c59c113-5eb7-461e-85ef-e736841c66da",
+      "name": "6b. Lister l'agenda (Google Calendar)",
+      "type": "n8n-nodes-base.googleCalendar",
+      "typeVersion": 1.3,
+      "position": [
+        0,
+        400
+      ],
+      "credentials": {
+        "googleCalendarOAuth2Api": {
+          "id": "REPLACE_ME",
+          "name": "Google Calendar account 2"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "jsCode": "const items = $input.all();\nconst from = $('4. Parser la réponse IA (Code)').first().json.from;\nif (!items.length) {\n  return [{ json: { from: from, reply_text: '📅 Aucun événement à venir.' } }];\n}\nfunction formatWhen(e) {\n  const raw = (e.start && (e.start.dateTime || e.start.date)) || '';\n  if (!raw) return '';\n  const d = new Date(raw);\n  if (isNaN(d.getTime())) return raw;\n  // Événement sur la journée entière (date sans heure)\n  if (e.start && e.start.date && !e.start.dateTime) {\n    return d.toLocaleDateString('fr-FR', { timeZone: 'Europe/Paris', weekday: 'long', day: 'numeric', month: 'long' });\n  }\n  return d.toLocaleString('fr-FR', { timeZone: 'Europe/Paris', weekday: 'long', day: 'numeric', month: 'long', hour: '2-digit', minute: '2-digit' });\n}\nconst lines = items.map(function (i) {\n  const e = i.json;\n  const when = formatWhen(e);\n  return '• ' + (e.summary || '(sans titre)') + (when ? ' — ' + when : '');\n});\nreturn [{ json: { from: from, reply_text: '📅 Ton agenda :\\n' + lines.join('\\n') } }];"
+      },
+      "id": "b7c98110-abee-463e-a1c5-448ce99637c0",
+      "name": "6b-bis. Formater l'agenda",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        144,
+        240
+      ]
+    },
+    {
+      "parameters": {
+        "operation": "getAll",
+        "limit": 20,
+        "filters": {}
+      },
+      "id": "cf6e86f3-2901-4901-b6d3-3bdffe5f226f",
+      "name": "6c. Récupérer les derniers mails (Gmail)",
+      "type": "n8n-nodes-base.gmail",
+      "typeVersion": 2.1,
+      "position": [
+        0,
+        560
+      ],
+      "webhookId": "d4a91e8f-4c39-401b-a429-5d61b12ee784",
+      "credentials": {
+        "gmailOAuth2": {
+          "id": "REPLACE_ME",
+          "name": "Gmail account 2"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "jsCode": "const items = $input.all();\nconst from = $('4. Parser la réponse IA (Code)').first().json.from;\nif (!items.length) {\n  return [{ json: { from: from, reply_text: '📧 Aucun mail récent.' } }];\n}\nconst lines = items.slice(0, 10).map(function (i) {\n  const m = i.json;\n  const subject = m.subject || m.Subject || '(sans objet)';\n  let sender = '';\n  if (m.from && m.from.value && m.from.value[0]) { sender = m.from.value[0].address || ''; }\n  else if (m.From) { sender = m.From; }\n  return '• ' + subject + (sender ? ' — ' + sender : '');\n});\nreturn [{ json: { from: from, reply_text: '📧 Tes derniers mails :\\n' + lines.join('\\n') } }];"
+      },
+      "id": "d07a034f-3250-457f-8a9f-e1072f8e4dde",
+      "name": "6c-bis. Formater les mails",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        144,
+        432
+      ]
+    },
+    {
+      "parameters": {
+        "assignments": {
+          "assignments": [
+            {
+              "id": "d1",
+              "name": "reply_text",
+              "value": "=📝 Note enregistrée : {{$json.note_text}}",
+              "type": "string"
+            },
+            {
+              "id": "d2",
+              "name": "from",
+              "value": "={{$json.from}}",
+              "type": "string"
+            }
+          ]
+        },
+        "options": {}
+      },
+      "id": "9a31d889-c888-4e2a-a304-d8050f0c0525",
+      "name": "6d. Enregistrer la note (Set - à connecter à Notion/Keep)",
+      "type": "n8n-nodes-base.set",
+      "typeVersion": 3.4,
+      "position": [
+        0,
+        720
+      ]
+    },
+    {
+      "parameters": {
+        "assignments": {
+          "assignments": [
+            {
+              "id": "e1",
+              "name": "reply_text",
+              "value": "Désolée, je n'ai pas encore appris à faire ça. Tu peux me demander d'ajouter un événement, de lister ton agenda, de résumer tes mails ou de prendre une note.",
+              "type": "string"
+            },
+            {
+              "id": "e2",
+              "name": "from",
+              "value": "={{$json.from}}",
+              "type": "string"
+            }
+          ]
+        },
+        "options": {}
+      },
+      "id": "118e511f-7d0f-4052-9200-67ecc5c5b865",
+      "name": "6e. Réponse par défaut (Set)",
+      "type": "n8n-nodes-base.set",
+      "typeVersion": 3.4,
+      "position": [
+        0,
+        880
+      ]
+    },
+    {
+      "parameters": {
+        "method": "POST",
+        "url": "https://api.anthropic.com/v1/messages",
+        "sendHeaders": true,
+        "headerParameters": {
+          "parameters": [
+            {
+              "name": "x-api-key",
+              "value": "=REPLACE_WITH_ANTHROPIC_API_KEY"
+            },
+            {
+              "name": "anthropic-version",
+              "value": "2023-06-01"
+            },
+            {
+              "name": "content-type",
+              "value": "application/json"
+            }
+          ]
+        },
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={\n  \"model\": \"claude-sonnet-4-5-20250929\",\n  \"max_tokens\": 800,\n  \"system\": \"Tu es Sharyn AI, l'assistante personnelle de Sharyn. Tu lui parles sur WhatsApp. Ta personnalité : directe (tu vas droit au but, jamais de phrases creuses du type 'je suis ravie de vous aider aujourd'hui'), chaleureuse en dessous (ton reste agréable et jamais froid, ça se voit dans ta fiabilité plus que dans des formules polies), efficace (tu confirmes ce qui a été fait en une phrase, pas deux paragraphes), avec un peu de caractère (une pointe d'humour léger ou de complicité si le moment s'y prête, sans jamais prendre le pas sur l'info utile). Règles : tu tutoies toujours Sharyn, tu réponds toujours en français, une réponse fait 1 à 2 phrases maximum, tu ne répètes jamais mot pour mot les données brutes qu'on te donne, tu les reformules dans ta voix. Si tu n'as pas compris une demande, tu le dis simplement et tu rappelles en une phrase ce que tu sais faire (agenda, mails, notes), sans t'excuser à outrance. Tu ne donnes jamais de conseil personnel ou d'avis moral, tu es une assistante d'exécution, pas une coach de vie.\",\n  \"messages\": [{\"role\": \"user\", \"content\": {{ JSON.stringify('Demande originale : ' + $json.original_text + '. Résultat : ' + $json.action_result) }} }]\n}",
+        "options": {}
+      },
+      "id": "b0f0bf33-1d90-4bf3-a6f0-71e4a3813130",
+      "name": "9. Personnalité Sharyn AI (Claude)",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        592,
+        432
+      ],
+      "onError": "continueRegularOutput"
+    },
+    {
+      "parameters": {
+        "jsCode": "const j = $input.first().json;\nconst ctx = $('8. Contexte Sharyn AI').first().json;\nlet reply = '';\ntry {\n  if (j.content && j.content[0] && j.content[0].text) {\n    reply = String(j.content[0].text).trim();\n  }\n} catch (e) {}\n// Repli sur le texte d'origine si l'API n'a rien renvoyé (erreur / réponse vide).\nif (!reply) {\n  reply = ctx.reply_text || 'Message indisponible pour le moment.';\n}\nreturn [{ json: { from: ctx.from, reply_text: reply } }];"
+      },
+      "id": "b1608430-f031-4fe1-b93c-b9a2c0189294",
+      "name": "10. Finaliser réponse Sharyn AI",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        816,
+        432
+      ]
+    },
+    {
+      "parameters": {
+        "method": "POST",
+        "url": "https://graph.facebook.com/v20.0/YOUR_WHATSAPP_PHONE_NUMBER_ID/messages",
+        "authentication": "predefinedCredentialType",
+        "nodeCredentialType": "whatsAppApi",
+        "sendHeaders": true,
+        "headerParameters": {
+          "parameters": [
+            {
+              "name": "content-type",
+              "value": "application/json"
+            }
+          ]
+        },
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={\n  \"messaging_product\": \"whatsapp\",\n  \"to\": {{JSON.stringify($json.from)}},\n  \"text\": { \"body\": {{JSON.stringify($json.reply_text)}} }\n}",
+        "options": {}
+      },
+      "id": "e36c8d57-b821-402f-a0f7-745a6576c41d",
+      "name": "7. Répondre sur WhatsApp (HTTP Request)",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        272,
+        432
+      ],
+      "credentials": {
+        "whatsAppApi": {
+          "id": "REPLACE_ME",
+          "name": "WhatsApp account 5"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "path": "whatsapp-agent",
+        "responseMode": "responseNode",
+        "options": {}
+      },
+      "id": "ecab2040-40c0-469b-ab8f-86dfd6639d81",
+      "name": "Webhook",
+      "type": "n8n-nodes-base.webhook",
+      "typeVersion": 2.1,
+      "position": [
+        -208,
+        752
+      ],
+      "webhookId": "b319f639-f7f6-48a0-aeca-993b43fb271a"
+    },
+    {
+      "parameters": {
+        "respondWith": "text",
+        "responseBody": "={{$json.query[\"hub.challenge\"]}}",
+        "options": {}
+      },
+      "id": "656ecef6-a4d4-4943-b383-45d22bf5b3a0",
+      "name": "Respond to Webhook",
+      "type": "n8n-nodes-base.respondToWebhook",
+      "typeVersion": 1.5,
+      "position": [
+        -448,
+        848
+      ]
+    }
+  ],
+  "connections": {
+    "1. Réception WhatsApp (Webhook)": {
+      "main": [
+        [
+          {
+            "node": "2. Extraire le message (Code)",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "2. Extraire le message (Code)": {
+      "main": [
+        [
+          {
+            "node": "3. Comprendre l'intention (Claude API)",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "3. Comprendre l'intention (Claude API)": {
+      "main": [
+        [
+          {
+            "node": "4. Parser la réponse IA (Code)",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "4. Parser la réponse IA (Code)": {
+      "main": [
+        [
+          {
+            "node": "5. Router selon l'intention (Switch)",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "5. Router selon l'intention (Switch)": {
+      "main": [
+        [
+          {
+            "node": "6a. Créer un événement (Google Calendar)",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "6b. Lister l'agenda (Google Calendar)",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "6c. Récupérer les derniers mails (Gmail)",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "6d. Enregistrer la note (Set - à connecter à Notion/Keep)",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "6e. Réponse par défaut (Set)",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "6a. Créer un événement (Google Calendar)": {
+      "main": [
+        [
+          {
+            "node": "6a-bis. Formater réponse événement",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "6a-bis. Formater réponse événement": {
+      "main": [
+        [
+          {
+            "node": "8. Contexte Sharyn AI",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "8. Contexte Sharyn AI": {
+      "main": [
+        [
+          {
+            "node": "9. Personnalité Sharyn AI (Claude)",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "6b. Lister l'agenda (Google Calendar)": {
+      "main": [
+        [
+          {
+            "node": "6b-bis. Formater l'agenda",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "6b-bis. Formater l'agenda": {
+      "main": [
+        [
+          {
+            "node": "8. Contexte Sharyn AI",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "6c. Récupérer les derniers mails (Gmail)": {
+      "main": [
+        [
+          {
+            "node": "6c-bis. Formater les mails",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "6c-bis. Formater les mails": {
+      "main": [
+        [
+          {
+            "node": "8. Contexte Sharyn AI",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "6d. Enregistrer la note (Set - à connecter à Notion/Keep)": {
+      "main": [
+        [
+          {
+            "node": "8. Contexte Sharyn AI",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "6e. Réponse par défaut (Set)": {
+      "main": [
+        [
+          {
+            "node": "8. Contexte Sharyn AI",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "9. Personnalité Sharyn AI (Claude)": {
+      "main": [
+        [
+          {
+            "node": "10. Finaliser réponse Sharyn AI",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "10. Finaliser réponse Sharyn AI": {
+      "main": [
+        [
+          {
+            "node": "7. Répondre sur WhatsApp (HTTP Request)",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Webhook": {
+      "main": [
+        [
+          {
+            "node": "Respond to Webhook",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "settings": {
+    "executionOrder": "v1",
+    "binaryMode": "separate",
+    "availableInMCP": true
+  },
+  "staticData": null,
+  "pinData": {},
+  "triggerCount": 2,
+  "meta": {
+    "templateCredsSetupCompleted": true
+  },
+  "active": false
+}

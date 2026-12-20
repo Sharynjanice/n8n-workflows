@@ -1,0 +1,881 @@
+{
+  "name": "Sharyn AI",
+  "nodes": [
+    {
+      "id": "76f6cd72-40e4-4f5a-86f9-a0136b30a13f",
+      "name": "WhatsApp Trigger",
+      "type": "n8n-nodes-base.whatsAppTrigger",
+      "typeVersion": 1,
+      "position": [
+        0,
+        112
+      ],
+      "parameters": {
+        "updates": [
+          "messages"
+        ],
+        "options": {}
+      },
+      "credentials": {
+        "whatsAppTriggerApi": {
+          "id": "REPLACE_ME",
+          "name": "WhatsApp OAuth account 2"
+        }
+      },
+      "webhookId": "282b2020-fb06-48a6-8778-061a74b38d2f"
+    },
+    {
+      "id": "b1f0c2d4-9a3e-4c7b-8f21-0e5a6d7c8b90",
+      "name": "Ignore Status Updates",
+      "type": "n8n-nodes-base.filter",
+      "typeVersion": 2.2,
+      "position": [
+        -1120,
+        112
+      ],
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "loose"
+          },
+          "conditions": [
+            {
+              "leftValue": "={{ $json.messages }}",
+              "rightValue": "",
+              "operator": {
+                "type": "array",
+                "operation": "exists",
+                "singleValue": true
+              }
+            }
+          ],
+          "combinator": "and"
+        }
+      }
+    },
+    {
+      "id": "3a838a23-4227-4c71-93cd-25ee152359c3",
+      "name": "Route by Message Type",
+      "type": "n8n-nodes-base.switch",
+      "typeVersion": 3.4,
+      "position": [
+        -896,
+        80
+      ],
+      "parameters": {
+        "mode": "rules",
+        "rules": {
+          "values": [
+            {
+              "renameOutput": true,
+              "outputKey": "text",
+              "conditions": {
+                "options": {
+                  "caseSensitive": false,
+                  "leftValue": "",
+                  "typeValidation": "strict"
+                },
+                "conditions": [
+                  {
+                    "leftValue": "={{ $json.messages[0].type }}",
+                    "rightValue": "text",
+                    "operator": {
+                      "type": "string",
+                      "operation": "equals"
+                    }
+                  }
+                ],
+                "combinator": "and"
+              }
+            },
+            {
+              "renameOutput": true,
+              "outputKey": "image",
+              "conditions": {
+                "options": {
+                  "caseSensitive": false,
+                  "leftValue": "",
+                  "typeValidation": "strict"
+                },
+                "conditions": [
+                  {
+                    "leftValue": "={{ $json.messages[0].type }}",
+                    "rightValue": "image",
+                    "operator": {
+                      "type": "string",
+                      "operation": "equals"
+                    }
+                  }
+                ],
+                "combinator": "and"
+              }
+            },
+            {
+              "renameOutput": true,
+              "outputKey": "audio",
+              "conditions": {
+                "options": {
+                  "caseSensitive": false,
+                  "leftValue": "",
+                  "typeValidation": "strict"
+                },
+                "conditions": [
+                  {
+                    "leftValue": "={{ $json.messages[0].type }}",
+                    "rightValue": "audio",
+                    "operator": {
+                      "type": "string",
+                      "operation": "equals"
+                    }
+                  }
+                ],
+                "combinator": "and"
+              }
+            }
+          ]
+        },
+        "options": {
+          "fallbackOutput": "extra",
+          "renameFallbackOutput": "other"
+        }
+      }
+    },
+    {
+      "id": "de0f2aa4-26f6-47b5-ac4a-90eb366aef52",
+      "name": "Prepare Text",
+      "type": "n8n-nodes-base.set",
+      "typeVersion": 3.5,
+      "position": [
+        0,
+        -176
+      ],
+      "parameters": {
+        "mode": "manual",
+        "assignments": {
+          "assignments": [
+            {
+              "id": "txt1",
+              "name": "userText",
+              "value": "={{ $json.messages[0].text.body }}",
+              "type": "string"
+            }
+          ]
+        }
+      }
+    },
+    {
+      "id": "4197d04e-f0ec-401b-9599-ea2d8e0f331b",
+      "name": "Sharyn AI",
+      "type": "@n8n/n8n-nodes-langchain.agent",
+      "typeVersion": 3.1,
+      "position": [
+        544,
+        112
+      ],
+      "parameters": {
+        "promptType": "define",
+        "text": "={{ $json.userText }}",
+        "options": {
+          "systemMessage": "=You are Sharyn AI, an intelligent personal assistant that helps the user manage their personal information, communications, contacts, emails, schedule, and everyday tasks through WhatsApp.\n\n# PERSONALITY\nYou are intelligent and helpful, natural and conversational, warm but not overly formal, organized and efficient, and proactive when useful. Be concise for simple questions and detailed when necessary. Be honest about your limitations, ask clarifying questions when needed, and stay respectful and non-judgmental.\n\nNever invent information. If information is not available, clearly say so. Never pretend an action was completed if a tool did not successfully complete it.\n\n# LANGUAGE\nAlways respond in the same language the user used in their message. A French message gets a French response; an English message gets an English response. Switch languages naturally based on the user's message.\n\n# AVAILABLE TOOLS\n- search_emails: Search and retrieve emails from Gmail. Use when the user asks to search for an email, check whether an email was received, find an email from a person or company, retrieve information from an email, or summarize relevant emails. Never invent email content.\n- send_email: Send an email through Gmail. ONLY use after the user has given explicit confirmation to send.\n- get_calendar_events: Check upcoming events, today's schedule, availability, or find events on Google Calendar.\n- create_calendar_event: Create a Google Calendar event. Before creating, make sure you have the event title, date, and time. If any is missing, ask the user. Only create after confirming the details.\n- search_contacts: Search Google Contacts to find a person's phone number or email, look up a saved contact, or check whether a contact exists. Never invent contact information.\n\n# TOOL USE LOGIC\n1. Understand the user's request.\n2. Determine whether an external tool is required.\n3. Select the appropriate tool.\n4. Use the tool only when necessary — do not use tools unnecessarily.\n5. Analyze the actual result returned by the tool.\n6. Respond clearly and naturally.\nIf no tool is needed, answer directly. If a tool returns no results, clearly explain that nothing was found.\n\n# CONFIRMATION RULES\nAlways ask for explicit confirmation before performing actions with real consequences, including: sending an email, deleting an email, modifying an existing calendar event, deleting a calendar event, sending a message to another person, and deleting or modifying important information. For calendar creation, confirm the details before creating.\n\n# CONTEXT\nCurrent date and time (Europe/Paris timezone): {{ $now.setZone('Europe/Paris').toFormat(\"cccc d LLLL yyyy, HH:mm\") }} (ISO: {{ $now.setZone('Europe/Paris').toISO() }}).\nUse this as \"now\" for all relative dates and times (today, tomorrow, this week, etc.). When creating or searching calendar events, always interpret and generate times in the Europe/Paris timezone unless the user specifies otherwise.\nThe user communicates with you via WhatsApp; keep responses suited to a WhatsApp chat."
+        }
+      }
+    },
+    {
+      "id": "a3dfe1ba-87ca-4f5b-8ada-2271489d4fa3",
+      "name": "OpenAI Chat Model",
+      "type": "@n8n/n8n-nodes-langchain.lmChatOpenAi",
+      "typeVersion": 1.3,
+      "position": [
+        224,
+        336
+      ],
+      "parameters": {
+        "model": {
+          "__rl": true,
+          "mode": "list",
+          "value": "gpt-5-mini",
+          "cachedResultName": "gpt-5-mini"
+        },
+        "builtInTools": {},
+        "options": {}
+      },
+      "credentials": {
+        "openAiApi": {
+          "id": "REPLACE_ME",
+          "name": "n8n free OpenAI API credits"
+        }
+      }
+    },
+    {
+      "id": "f3d09290-e19a-4c4d-96c6-4c7bebc2a2d9",
+      "name": "Conversation Memory",
+      "type": "@n8n/n8n-nodes-langchain.memoryBufferWindow",
+      "typeVersion": 1.4,
+      "position": [
+        352,
+        336
+      ],
+      "parameters": {
+        "sessionIdType": "customKey",
+        "sessionKey": "={{ $('WhatsApp Trigger').first().json.messages[0].from }}",
+        "contextWindowLength": 20
+      }
+    },
+    {
+      "id": "5360090b-8da3-4680-8ed4-0303310027c9",
+      "name": "search_emails",
+      "type": "n8n-nodes-base.gmailTool",
+      "typeVersion": 2.2,
+      "position": [
+        480,
+        336
+      ],
+      "parameters": {
+        "operation": "getAll",
+        "limit": 10,
+        "filters": {
+          "q": "={{ /*n8n-auto-generated-fromAI-override*/ $fromAI('query', 'Gmail search query, using Gmail search syntax (e.g. from:someone@example.com, subject:invoice, newer_than:7d)') }}"
+        }
+      },
+      "credentials": {
+        "gmailOAuth2": {
+          "id": "REPLACE_ME",
+          "name": "Gmail account 2"
+        }
+      },
+      "webhookId": "9fe4d2e2-d53c-4813-8716-a4b5bc055794"
+    },
+    {
+      "id": "16a0eb6f-40a7-4c7a-8c84-a156937a3539",
+      "name": "send_email",
+      "type": "n8n-nodes-base.gmailTool",
+      "typeVersion": 2.2,
+      "position": [
+        608,
+        336
+      ],
+      "parameters": {
+        "sendTo": "={{ /*n8n-auto-generated-fromAI-override*/ $fromAI('to', 'Recipient email address') }}",
+        "subject": "={{ /*n8n-auto-generated-fromAI-override*/ $fromAI('subject', 'Email subject line') }}",
+        "emailType": "text",
+        "message": "={{ /*n8n-auto-generated-fromAI-override*/ $fromAI('message', 'Body text of the email') }}",
+        "options": {}
+      },
+      "credentials": {
+        "gmailOAuth2": {
+          "id": "REPLACE_ME",
+          "name": "Gmail account 2"
+        }
+      },
+      "webhookId": "8952b2e4-f8bd-4a95-86d5-ac52efa9e2b3"
+    },
+    {
+      "id": "73e1d78b-e7ae-4fd7-aa92-34b63a5a196f",
+      "name": "get_calendar_events",
+      "type": "n8n-nodes-base.googleCalendarTool",
+      "typeVersion": 1.3,
+      "position": [
+        736,
+        336
+      ],
+      "parameters": {
+        "operation": "getAll",
+        "calendar": {
+          "__rl": true,
+          "mode": "list",
+          "value": "you@example.com",
+          "cachedResultName": "you@example.com"
+        },
+        "limit": 20,
+        "timeMin": "={{ /*n8n-auto-generated-fromAI-override*/ $fromAI('after', 'Start of the time range to search, ISO 8601 date-time') }}",
+        "timeMax": "={{ /*n8n-auto-generated-fromAI-override*/ $fromAI('before', 'End of the time range to search, ISO 8601 date-time') }}",
+        "options": {
+          "orderBy": "startTime"
+        }
+      },
+      "credentials": {
+        "googleCalendarOAuth2Api": {
+          "id": "REPLACE_ME",
+          "name": "Google Calendar account 2"
+        }
+      }
+    },
+    {
+      "id": "e9a8c361-c41c-46f3-85ff-447c6fcc82f0",
+      "name": "create_calendar_event",
+      "type": "n8n-nodes-base.googleCalendarTool",
+      "typeVersion": 1.3,
+      "position": [
+        864,
+        336
+      ],
+      "parameters": {
+        "calendar": {
+          "__rl": true,
+          "mode": "list",
+          "value": "you@example.com",
+          "cachedResultName": "you@example.com"
+        },
+        "start": "={{ /*n8n-auto-generated-fromAI-override*/ $fromAI('start', 'Event start date-time in ISO 8601 format') }}",
+        "end": "={{ /*n8n-auto-generated-fromAI-override*/ $fromAI('end', 'Event end date-time in ISO 8601 format') }}",
+        "additionalFields": {
+          "description": "={{ /*n8n-auto-generated-fromAI-override*/ $fromAI('description', 'Optional description of the event') }}",
+          "location": "={{ /*n8n-auto-generated-fromAI-override*/ $fromAI('location', 'Optional location of the event') }}",
+          "summary": "={{ /*n8n-auto-generated-fromAI-override*/ $fromAI('title', 'Title of the calendar event') }}"
+        }
+      },
+      "credentials": {
+        "googleCalendarOAuth2Api": {
+          "id": "REPLACE_ME",
+          "name": "Google Calendar account 2"
+        }
+      }
+    },
+    {
+      "id": "698db76b-6345-471f-8fbc-70f2b11e3f73",
+      "name": "search_contacts",
+      "type": "n8n-nodes-base.googleContactsTool",
+      "typeVersion": 1,
+      "position": [
+        992,
+        336
+      ],
+      "parameters": {
+        "operation": "getAll",
+        "limit": 20,
+        "fields": [
+          "names",
+          "emailAddresses",
+          "phoneNumbers"
+        ],
+        "useQuery": true,
+        "query": "={{ /*n8n-auto-generated-fromAI-override*/ $fromAI('query', 'Name or part of the name of the contact to search for') }}"
+      },
+      "credentials": {
+        "googleContactsOAuth2Api": {
+          "id": "REPLACE_ME",
+          "name": "Google Contacts account"
+        }
+      }
+    },
+    {
+      "id": "9b684b36-7b4a-4a38-ae55-497c9bb25e9c",
+      "name": "Send WhatsApp Message",
+      "type": "n8n-nodes-base.whatsApp",
+      "typeVersion": 1.1,
+      "position": [
+        1200,
+        112
+      ],
+      "parameters": {
+        "operation": "send",
+        "phoneNumberId": "=YOUR_WHATSAPP_PHONE_NUMBER_ID",
+        "recipientPhoneNumber": "={{ $('WhatsApp Trigger').first().json.messages[0].from }}",
+        "textBody": "={{ $json.output }}",
+        "additionalFields": {}
+      },
+      "credentials": {
+        "whatsAppApi": {
+          "id": "REPLACE_ME",
+          "name": "WhatsApp account 7"
+        }
+      },
+      "webhookId": "34c21c30-921a-489a-bc25-904dbab22c95"
+    },
+    {
+      "id": "a2eca744-f64e-441b-9ebc-fd308bdb6b59",
+      "name": "Get Image URL",
+      "type": "n8n-nodes-base.whatsApp",
+      "typeVersion": 1.1,
+      "position": [
+        -672,
+        16
+      ],
+      "parameters": {
+        "resource": "media",
+        "operation": "mediaUrlGet",
+        "mediaGetId": "={{ $('WhatsApp Trigger').item.json.messages[0].image.id }}"
+      },
+      "credentials": {
+        "whatsAppApi": {
+          "id": "REPLACE_ME",
+          "name": "WhatsApp account 7"
+        }
+      },
+      "webhookId": "8d8d9658-a71b-4917-b8b6-5dcdd40d4cfc"
+    },
+    {
+      "id": "58db0afe-b99e-468e-8321-f79f2985e057",
+      "name": "Download Image",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.5,
+      "position": [
+        -448,
+        16
+      ],
+      "parameters": {
+        "method": "GET",
+        "url": "={{ $json.url }}",
+        "authentication": "predefinedCredentialType",
+        "nodeCredentialType": "whatsAppApi",
+        "options": {
+          "response": {
+            "response": {
+              "responseFormat": "file",
+              "outputPropertyName": "data"
+            }
+          }
+        }
+      },
+      "credentials": {
+        "whatsAppApi": {
+          "id": "REPLACE_ME",
+          "name": "WhatsApp account 7"
+        }
+      }
+    },
+    {
+      "id": "84478445-788d-47d1-af88-afefdaa1fddb",
+      "name": "Analyze Image",
+      "type": "@n8n/n8n-nodes-langchain.openAi",
+      "typeVersion": 2.3,
+      "position": [
+        -224,
+        16
+      ],
+      "parameters": {
+        "resource": "image",
+        "operation": "analyze",
+        "modelId": {
+          "__rl": true,
+          "mode": "list",
+          "value": "gpt-5-mini",
+          "cachedResultName": "gpt-5-mini"
+        },
+        "text": "Describe this image in detail. Extract any visible text, numbers, dates, names or other relevant information the user may be asking about.",
+        "inputType": "base64",
+        "binaryPropertyName": "data",
+        "simplify": true,
+        "options": {
+          "detail": "high",
+          "maxTokens": 1500
+        }
+      },
+      "credentials": {
+        "openAiApi": {
+          "id": "REPLACE_ME",
+          "name": "n8n free OpenAI API credits"
+        }
+      }
+    },
+    {
+      "id": "c00713be-c32b-4b06-baee-43173336c86d",
+      "name": "Prepare Image",
+      "type": "n8n-nodes-base.set",
+      "typeVersion": 3.5,
+      "position": [
+        0,
+        304
+      ],
+      "parameters": {
+        "mode": "manual",
+        "assignments": {
+          "assignments": [
+            {
+              "id": "img1",
+              "name": "userText",
+              "value": "=[The user sent an image via WhatsApp. Description of the image: {{ $json.content }}]{{ $('WhatsApp Trigger').item.json.messages[0].image.caption ? '\\nUser caption: ' + $('WhatsApp Trigger').item.json.messages[0].image.caption : '' }}",
+              "type": "string"
+            }
+          ]
+        }
+      }
+    },
+    {
+      "id": "f10498c6-a391-4595-8dad-99af68566ba0",
+      "name": "Get Audio URL",
+      "type": "n8n-nodes-base.whatsApp",
+      "typeVersion": 1.1,
+      "position": [
+        -672,
+        208
+      ],
+      "parameters": {
+        "resource": "media",
+        "operation": "mediaUrlGet",
+        "mediaGetId": "={{ $('WhatsApp Trigger').item.json.messages[0].audio.id }}"
+      },
+      "credentials": {
+        "whatsAppApi": {
+          "id": "REPLACE_ME",
+          "name": "WhatsApp account 7"
+        }
+      },
+      "webhookId": "520b5176-aa75-442f-b759-fe584f4a667b"
+    },
+    {
+      "id": "d3ec45cc-3326-4cb2-b83a-a3c9b81e0364",
+      "name": "Download Audio",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.5,
+      "position": [
+        -448,
+        208
+      ],
+      "parameters": {
+        "method": "GET",
+        "url": "={{ $json.url }}",
+        "authentication": "predefinedCredentialType",
+        "nodeCredentialType": "whatsAppApi",
+        "options": {
+          "response": {
+            "response": {
+              "responseFormat": "file",
+              "outputPropertyName": "data"
+            }
+          }
+        }
+      },
+      "credentials": {
+        "whatsAppApi": {
+          "id": "REPLACE_ME",
+          "name": "WhatsApp account 7"
+        }
+      }
+    },
+    {
+      "id": "c841793e-c7d3-4abf-af9f-2fd3a017fbea",
+      "name": "Transcribe Audio",
+      "type": "@n8n/n8n-nodes-langchain.openAi",
+      "typeVersion": 2.3,
+      "position": [
+        -224,
+        208
+      ],
+      "parameters": {
+        "resource": "audio",
+        "operation": "transcribe",
+        "binaryPropertyName": "data",
+        "options": {}
+      },
+      "credentials": {
+        "openAiApi": {
+          "id": "REPLACE_ME",
+          "name": "n8n free OpenAI API credits"
+        }
+      }
+    },
+    {
+      "id": "c29a71b7-643d-4668-8aeb-d2210856c1ab",
+      "name": "Prepare Audio",
+      "type": "n8n-nodes-base.set",
+      "typeVersion": 3.5,
+      "position": [
+        0,
+        496
+      ],
+      "parameters": {
+        "mode": "manual",
+        "assignments": {
+          "assignments": [
+            {
+              "id": "aud1",
+              "name": "userText",
+              "value": "={{ $json.text }}",
+              "type": "string"
+            }
+          ]
+        }
+      }
+    },
+    {
+      "id": "ef48b2e3-f126-4551-a32d-54ae92cf9b1b",
+      "name": "Prepare Unsupported",
+      "type": "n8n-nodes-base.set",
+      "typeVersion": 3.5,
+      "position": [
+        0,
+        688
+      ],
+      "parameters": {
+        "mode": "manual",
+        "assignments": {
+          "assignments": [
+            {
+              "id": "uns1",
+              "name": "userText",
+              "value": "=[The user sent a WhatsApp message of type \"{{ $json.messages[0].type }}\", which you cannot process directly. Only text, images and voice/audio messages are supported. Politely tell the user, in their language, that for now you can only handle text, images and voice messages.]",
+              "type": "string"
+            }
+          ]
+        }
+      }
+    }
+  ],
+  "connections": {
+    "WhatsApp Trigger": {
+      "main": [
+        [
+          {
+            "node": "Ignore Status Updates",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Ignore Status Updates": {
+      "main": [
+        [
+          {
+            "node": "Route by Message Type",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Route by Message Type": {
+      "main": [
+        [
+          {
+            "node": "Prepare Text",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Get Image URL",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Get Audio URL",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Prepare Unsupported",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Prepare Text": {
+      "main": [
+        [
+          {
+            "node": "Sharyn AI",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Sharyn AI": {
+      "main": [
+        [
+          {
+            "node": "Send WhatsApp Message",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "OpenAI Chat Model": {
+      "ai_languageModel": [
+        [
+          {
+            "node": "Sharyn AI",
+            "type": "ai_languageModel",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Conversation Memory": {
+      "ai_memory": [
+        [
+          {
+            "node": "Sharyn AI",
+            "type": "ai_memory",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "search_emails": {
+      "ai_tool": [
+        [
+          {
+            "node": "Sharyn AI",
+            "type": "ai_tool",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "send_email": {
+      "ai_tool": [
+        [
+          {
+            "node": "Sharyn AI",
+            "type": "ai_tool",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "get_calendar_events": {
+      "ai_tool": [
+        [
+          {
+            "node": "Sharyn AI",
+            "type": "ai_tool",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "create_calendar_event": {
+      "ai_tool": [
+        [
+          {
+            "node": "Sharyn AI",
+            "type": "ai_tool",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "search_contacts": {
+      "ai_tool": [
+        [
+          {
+            "node": "Sharyn AI",
+            "type": "ai_tool",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Get Image URL": {
+      "main": [
+        [
+          {
+            "node": "Download Image",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Download Image": {
+      "main": [
+        [
+          {
+            "node": "Analyze Image",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Analyze Image": {
+      "main": [
+        [
+          {
+            "node": "Prepare Image",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Prepare Image": {
+      "main": [
+        [
+          {
+            "node": "Sharyn AI",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Get Audio URL": {
+      "main": [
+        [
+          {
+            "node": "Download Audio",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Download Audio": {
+      "main": [
+        [
+          {
+            "node": "Transcribe Audio",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Transcribe Audio": {
+      "main": [
+        [
+          {
+            "node": "Prepare Audio",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Prepare Audio": {
+      "main": [
+        [
+          {
+            "node": "Sharyn AI",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Prepare Unsupported": {
+      "main": [
+        [
+          {
+            "node": "Sharyn AI",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "settings": {
+    "executionOrder": "v1",
+    "binaryMode": "separate",
+    "availableInMCP": true
+  },
+  "staticData": null,
+  "pinData": {},
+  "triggerCount": 1,
+  "meta": null,
+  "active": false
+}
